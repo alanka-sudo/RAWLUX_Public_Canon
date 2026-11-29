@@ -1,4 +1,4 @@
-"""RAWLUX: CR3 to JPEG web converter with camera-rendered preview priority."""
+"""RAWLUX: Canon CR2/CR3 to JPEG converter with camera-rendered preview priority."""
 from __future__ import annotations
 
 import io
@@ -20,7 +20,7 @@ from starlette.concurrency import run_in_threadpool
 
 BASE = Path(__file__).resolve().parent
 MAX_UPLOAD_MB = int(os.getenv('MAX_UPLOAD_MB', '250'))
-app = FastAPI(title='RAWLUX — Canon CR3 to JPG', docs_url=None, redoc_url=None)
+app = FastAPI(title='RAWLUX — Canon CR2/CR3 to JPG', docs_url=None, redoc_url=None)
 
 
 def exif_bytes(src: Path, tag: str) -> bytes | None:
@@ -133,10 +133,11 @@ async def convert_endpoint(file: UploadFile = File(...), mode: str = Form('canon
     if not 75 <= quality <= 100 or not math.isfinite(ev) or not -2 <= ev <= 3:
         raise HTTPException(400, 'Thông số chuyển đổi không hợp lệ.')
     name = Path(file.filename or 'photo.cr3').name
-    if Path(name).suffix.lower() != '.cr3':
-        raise HTTPException(400, 'Chỉ hỗ trợ tệp .CR3.')
+    suffix = Path(name).suffix.lower()
+    if suffix not in ('.cr2', '.cr3'):
+        raise HTTPException(400, 'Chỉ hỗ trợ tệp .CR2 hoặc .CR3.')
     folder = Path(tempfile.mkdtemp(prefix='rawlux_'))
-    src, dst = folder/'input.cr3', folder/'result.jpg'
+    src, dst = folder/f'input{suffix}', folder/'result.jpg'
     try:
         total = 0
         with src.open('wb') as out:
@@ -147,7 +148,7 @@ async def convert_endpoint(file: UploadFile = File(...), mode: str = Form('canon
                 out.write(data)
         await file.close()
         if total < 32:
-            raise HTTPException(422, 'CR3 không hợp lệ.')
+            raise HTTPException(422, 'Tệp RAW không hợp lệ.')
         render_type, dimensions = await run_in_threadpool(convert, src, dst, mode, quality, ev)
         return FileResponse(
             dst, media_type='image/jpeg', filename=f'{Path(name).stem}.jpg',
@@ -160,7 +161,7 @@ async def convert_endpoint(file: UploadFile = File(...), mode: str = Form('canon
         raise
     except (rawpy.LibRawError, OSError, ValueError, subprocess.SubprocessError) as err:
         shutil.rmtree(folder, ignore_errors=True)
-        raise HTTPException(422, f'Không thể xử lý CR3: {err}') from err
+        raise HTTPException(422, f'Không thể xử lý RAW: {err}') from err
     except Exception:
         shutil.rmtree(folder, ignore_errors=True)
         raise
